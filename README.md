@@ -11,6 +11,23 @@ licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
 currently limited to repository collaborators. We do not promise a response
 or review time.
 
+## Disclaimer
+
+**You are responsible for the actions you authorize AI agents and other
+automated systems to take on your behalf.** If you implement this design,
+check each task's command, target and permissions before execution.
+An agent could submit a destructive command that fits the resource budget.
+Admission to the queue alone does not authorize execution.
+
+Before using an implementation in production or other critical environments,
+assess its suitability, isolate runners, limit their permissions, verify
+results and keep recoverable backups of the data they can change.
+
+We provide these design materials as is, without warranty of any kind, to the
+extent permitted by applicable law. See sections 15–17 of the
+[GNU AGPL v3](LICENSE) for the full disclaimer of warranty and limitation
+of liability.
+
 ## Design
 
 A manager would admit tasks according to priority, time spent waiting and
