@@ -1,0 +1,586 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:corachalabs:q4agents:queue:requirement:v1",
+  "title": "Observable queue decisions",
+  "description": "Each case has a setup, trigger and expected observations. The named cases pin the inputs that distinguish their outcomes.",
+  "type": "object",
+  "required": ["control-id", "name", "description", "owners", "cases"],
+  "properties": {
+    "control-id": {"enum": ["JOB-01", "ADM-01", "RUN-01", "REC-01", "EVT-01", "CLN-01", "PORT-01"]},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string", "minLength": 1},
+    "owners": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "minLength": 1}},
+    "cases": {
+      "type": "object",
+      "minProperties": 2,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["given", "when", "then"],
+        "properties": {
+          "given": {"type": "object", "minProperties": 1},
+          "when": {"type": "string", "minLength": 1},
+          "then": {"type": "object", "minProperties": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {"$ref": "https://calm.finos.org/release/1.3/meta/control-requirement.json"},
+    {
+      "if": {"required": ["control-id"], "properties": {"control-id": {"const": "JOB-01"}}},
+      "then": {"properties": {
+        "cases": {
+          "type": "object",
+          "required": ["repeat", "conflict"],
+          "properties": {
+            "repeat": {"properties": {
+              "given": {"required": ["submittedRevision"], "properties": {"submittedRevision": {"const": "r1"}}},
+              "when": {"const": "resubmit"},
+              "then": {"required": ["result", "newJobs"], "properties": {"result": {"const": "J1"}, "newJobs": {"const": 0}}}
+            }},
+            "conflict": {"properties": {
+              "given": {"required": ["submittedRevision"], "properties": {"submittedRevision": {"const": "r2"}}},
+              "when": {"const": "resubmit"},
+              "then": {
+                "required": ["result", "newJobs", "storedRevision"],
+                "properties": {"result": {"const": "conflict"}, "newJobs": {"const": 0}, "storedRevision": {"const": "r1"}}
+              }
+            }}
+          }
+        }
+      }}
+    },
+    {
+      "if": {"required": ["control-id"], "properties": {"control-id": {"const": "ADM-01"}}},
+      "then": {"properties": {
+        "cases": {
+          "type": "object",
+          "required": ["available", "stale"],
+          "properties": {
+            "available": {"properties": {
+              "given": {"required": ["currentDiskGiB"], "properties": {"currentDiskGiB": {"const": 8}}},
+              "when": {"const": "reserve"},
+              "then": {
+                "required": ["admitted", "waiting", "slotsReserved", "diskReservedGiB"],
+                "properties": {
+                  "admitted": {"const": ["J1"]},
+                  "waiting": {"const": ["J2"]},
+                  "slotsReserved": {"const": 1},
+                  "diskReservedGiB": {"const": 6}
+                }
+              }
+            }},
+            "stale": {"properties": {
+              "given": {"required": ["currentDiskGiB"], "properties": {"currentDiskGiB": {"const": 5}}},
+              "when": {"const": "reserve"},
+              "then": {
+                "required": ["admitted", "waiting", "slotsReserved", "diskReservedGiB", "otherGrants"],
+                "properties": {
+                  "admitted": {"const": []},
+                  "waiting": {"const": ["J1", "J2"]},
+                  "slotsReserved": {"const": 0},
+                  "diskReservedGiB": {"const": 0},
+                  "otherGrants": {"const": 0}
+                }
+              }
+            }}
+          }
+        }
+      }}
+    },
+    {
+      "if": {"required": ["control-id"], "properties": {"control-id": {"const": "RUN-01"}}},
+      "then": {"properties": {
+        "cases": {
+          "type": "object",
+          "required": ["current", "duplicate", "unknown", "expired", "changed", "superseded"],
+          "properties": {
+            "current": {"properties": {
+              "given": {
+                "required": ["deliveries", "revision", "permissionCurrent", "currentGeneration"],
+                "properties": {
+                  "deliveries": {"const": 1},
+                  "revision": {"const": "r1"},
+                  "permissionCurrent": {"const": true},
+                  "currentGeneration": {"const": 1}
+                }
+              },
+              "when": {"const": "start"},
+              "then": {"required": ["starts", "hostGrantReleases"], "properties": {"starts": {"const": 1}, "hostGrantReleases": {"const": 0}}}
+            }},
+            "duplicate": {"properties": {
+              "given": {
+                "required": ["deliveries", "revision", "permissionCurrent", "currentGeneration"],
+                "properties": {
+                  "deliveries": {"const": 2},
+                  "revision": {"const": "r1"},
+                  "permissionCurrent": {"const": true},
+                  "currentGeneration": {"const": 1}
+                }
+              },
+              "when": {"const": "start"},
+              "then": {"required": ["starts", "hostGrantReleases"], "properties": {"starts": {"const": 1}, "hostGrantReleases": {"const": 0}}}
+            }},
+            "unknown": {"properties": {
+              "given": {
+                "required": ["deliveries", "revision", "permissionCurrent", "currentGeneration", "launchIssued", "launchReceiptLost"],
+                "properties": {
+                  "deliveries": {"const": 1},
+                  "revision": {"const": "r1"},
+                  "permissionCurrent": {"const": true},
+                  "currentGeneration": {"const": 1},
+                  "launchIssued": {"const": true},
+                  "launchReceiptLost": {"const": true}
+                }
+              },
+              "when": {"const": "reconcile-launch"},
+              "then": {
+                "required": ["state", "additionalStarts", "hostGrantReleases", "hostGrantHeld"],
+                "properties": {
+                  "state": {"const": "uncertain"},
+                  "additionalStarts": {"const": 0},
+                  "hostGrantReleases": {"const": 0},
+                  "hostGrantHeld": {"const": true}
+                }
+              }
+            }},
+            "expired": {"properties": {
+              "given": {
+                "required": ["deliveries", "revision", "permissionCurrent", "currentGeneration"],
+                "properties": {
+                  "deliveries": {"const": 1},
+                  "revision": {"const": "r1"},
+                  "permissionCurrent": {"const": false},
+                  "currentGeneration": {"const": 1}
+                }
+              },
+              "when": {"const": "start"},
+              "then": {
+                "required": ["starts", "noLaunchConfirmed", "hostGrantReleases"],
+                "properties": {"starts": {"const": 0}, "noLaunchConfirmed": {"const": true}, "hostGrantReleases": {"const": 1}}
+              }
+            }},
+            "changed": {"properties": {
+              "given": {
+                "required": ["deliveries", "revision", "permissionCurrent", "currentGeneration"],
+                "properties": {
+                  "deliveries": {"const": 1},
+                  "revision": {"const": "r2"},
+                  "permissionCurrent": {"const": true},
+                  "currentGeneration": {"const": 1}
+                }
+              },
+              "when": {"const": "start"},
+              "then": {
+                "required": ["starts", "noLaunchConfirmed", "hostGrantReleases"],
+                "properties": {"starts": {"const": 0}, "noLaunchConfirmed": {"const": true}, "hostGrantReleases": {"const": 1}}
+              }
+            }},
+            "superseded": {"properties": {
+              "given": {
+                "required": ["deliveries", "revision", "permissionCurrent", "currentGeneration"],
+                "properties": {
+                  "deliveries": {"const": 1},
+                  "revision": {"const": "r1"},
+                  "permissionCurrent": {"const": true},
+                  "currentGeneration": {"const": 2}
+                }
+              },
+              "when": {"const": "start"},
+              "then": {
+                "required": ["starts", "noLaunchConfirmed", "hostGrantReleases"],
+                "properties": {"starts": {"const": 0}, "noLaunchConfirmed": {"const": true}, "hostGrantReleases": {"const": 1}}
+              }
+            }}
+          }
+        }
+      }}
+    },
+    {
+      "if": {"required": ["control-id"], "properties": {"control-id": {"const": "REC-01"}}},
+      "then": {"properties": {
+        "cases": {
+          "type": "object",
+          "required": ["confirmed", "lost", "offline"],
+          "properties": {
+            "confirmed": {"properties": {
+              "given": {"required": ["matchingSuccessReports"], "properties": {"matchingSuccessReports": {"const": 2}}},
+              "when": {"const": "reconcile"},
+              "then": {
+                "required": ["state", "recordedResults", "newAttempts"],
+                "properties": {"state": {"const": "succeeded"}, "recordedResults": {"const": 1}, "newAttempts": {"const": 0}}
+              }
+            }},
+            "lost": {"properties": {
+              "given": {"required": ["matchingSuccessReports"], "properties": {"matchingSuccessReports": {"const": 0}}},
+              "when": {"const": "reconcile"},
+              "then": {
+                "required": ["state", "claimHeld", "newAttempts"],
+                "properties": {"state": {"const": "uncertain"}, "claimHeld": {"const": true}, "newAttempts": {"const": 0}}
+              }
+            }},
+            "offline": {"properties": {
+              "given": {
+                "required": ["managerReachable", "exitConfirmedLocally", "independentJob", "localGrantValid", "hostAllows"],
+                "properties": {
+                  "managerReachable": {"const": false},
+                  "exitConfirmedLocally": {"const": true},
+                  "independentJob": {"const": "J2"},
+                  "localGrantValid": {"const": true},
+                  "hostAllows": {"const": true}
+                }
+              },
+              "when": {"const": "submit-local"},
+              "then": {
+                "required": ["globalClaimHeld", "newGlobalAttempts", "localStarts"],
+                "properties": {"globalClaimHeld": {"const": true}, "newGlobalAttempts": {"const": 0}, "localStarts": {"const": ["J2"]}}
+              }
+            }}
+          }
+        }
+      }}
+    },
+    {
+      "if": {"required": ["control-id"], "properties": {"control-id": {"const": "EVT-01"}}},
+      "then": {"properties": {
+        "cases": {
+          "type": "object",
+          "required": ["commit", "rollback", "replay"],
+          "properties": {
+            "commit": {"properties": {
+              "given": {
+                "required": ["exitConfirmed", "commitSucceeds"],
+                "properties": {"exitConfirmed": {"const": true}, "commitSucceeds": {"const": true}}
+              },
+              "when": {"const": "record-exit"},
+              "then": {
+                "required": ["transitions", "outboxEntries"],
+                "properties": {"transitions": {"const": 1}, "outboxEntries": {"const": 1}}
+              }
+            }},
+            "rollback": {"properties": {
+              "given": {
+                "required": ["exitConfirmed", "commitSucceeds"],
+                "properties": {"exitConfirmed": {"const": true}, "commitSucceeds": {"const": false}}
+              },
+              "when": {"const": "record-exit"},
+              "then": {
+                "required": ["transitions", "outboxEntries", "publications"],
+                "properties": {"transitions": {"const": 0}, "outboxEntries": {"const": 0}, "publications": {"const": 0}}
+              }
+            }},
+            "replay": {"properties": {
+              "given": {
+                "required": ["source", "event", "subscriber", "deliveries", "transports", "firstEffectConfirmed"],
+                "properties": {
+                  "source": {"const": "N1"},
+                  "event": {"const": "E1"},
+                  "subscriber": {"const": "S1"},
+                  "deliveries": {"const": 2},
+                  "transports": {"const": ["https", "broker"]},
+                  "firstEffectConfirmed": {"const": true}
+                }
+              },
+              "when": {"const": "deliver"},
+              "then": {"required": ["totalEffects", "newAttempts"], "properties": {"totalEffects": {"const": 1}, "newAttempts": {"const": 0}}}
+            }}
+          }
+        }
+      }}
+    },
+    {
+      "if": {"required": ["control-id"], "properties": {"control-id": {"const": "CLN-01"}}},
+      "then": {"properties": {
+        "cases": {
+          "type": "object",
+          "required": ["eligible", "unhealthy", "deferred", "running", "shared", "evidence", "foreign", "reusable", "denied"],
+          "properties": {
+            "eligible": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": false},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 1}}}
+            }},
+            "unhealthy": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": false},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": false},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }},
+            "deferred": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": false},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": false},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }},
+            "running": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": false},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": false},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }},
+            "shared": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": false},
+                  "references": {"const": 1}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }},
+            "evidence": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "evidence"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": false},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }},
+            "foreign": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": false},
+                  "reusable": {"const": false},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }},
+            "reusable": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": true},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": true},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }},
+            "denied": {"properties": {
+              "given": {
+                "required": [
+                  "kind",
+                  "engineHealthy",
+                  "maintenanceAdmitted",
+                  "cleanupAuthorized",
+                  "exitConfirmed",
+                  "ownedByAttempt",
+                  "reusable",
+                  "references"
+                ],
+                "properties": {
+                  "kind": {"const": "scratch"},
+                  "engineHealthy": {"const": true},
+                  "maintenanceAdmitted": {"const": true},
+                  "cleanupAuthorized": {"const": false},
+                  "exitConfirmed": {"const": true},
+                  "ownedByAttempt": {"const": true},
+                  "reusable": {"const": false},
+                  "references": {"const": 0}
+                }
+              },
+              "when": {"const": "reclaim"},
+              "then": {"required": ["removed"], "properties": {"removed": {"const": 0}}}
+            }}
+          }
+        }
+      }}
+    },
+    {
+      "if": {"required": ["control-id"], "properties": {"control-id": {"const": "PORT-01"}}},
+      "then": {"properties": {
+        "cases": {
+          "type": "object",
+          "required": ["native", "wasm", "unavailable"],
+          "properties": {
+            "native": {"properties": {
+              "given": {
+                "required": ["runtime", "transport"],
+                "properties": {"runtime": {"const": "native"}, "transport": {"const": "in-process"}}
+              },
+              "when": {"const": "place"},
+              "then": {
+                "required": ["selected", "committedJobs", "assignmentIntents"],
+                "properties": {"selected": {"const": "N1"}, "committedJobs": {"const": 1}, "assignmentIntents": {"const": 1}}
+              }
+            }},
+            "wasm": {"properties": {
+              "given": {"required": ["runtime", "transport"], "properties": {"runtime": {"const": "wasm"}, "transport": {"const": "https"}}},
+              "when": {"const": "place"},
+              "then": {
+                "required": ["selected", "committedJobs", "assignmentIntents"],
+                "properties": {"selected": {"const": "N1"}, "committedJobs": {"const": 1}, "assignmentIntents": {"const": 1}}
+              }
+            }},
+            "unavailable": {"properties": {
+              "given": {
+                "required": ["runtime", "transport", "notifications"],
+                "properties": {"runtime": {"const": "native"}, "transport": {"const": "broker-offline"}, "notifications": {"const": false}}
+              },
+              "when": {"const": "place"},
+              "then": {
+                "required": ["selected", "committedJobs", "assignmentIntents", "deliveryPending", "confirmedStarts"],
+                "properties": {
+                  "selected": {"const": "N1"},
+                  "committedJobs": {"const": 1},
+                  "assignmentIntents": {"const": 1},
+                  "deliveryPending": {"const": true},
+                  "confirmedStarts": {"const": 0}
+                }
+              }
+            }}
+          }
+        }
+      }}
+    }
+  ]
+}
