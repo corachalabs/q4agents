@@ -39,6 +39,11 @@ The first scheduling question is how to let short tasks start quickly without
 leaving larger tasks waiting indefinitely. Candidate approaches include
 rotation between task classes and early estimates of resource availability.
 
+The [queue architecture proposal](docs/proposals/queue/README.md) explores
+how one Rust core could support local and distributed execution. The
+[design review](https://github.com/corachalabs/q4agents/issues/4) is open
+for refinement.
+
 ## Links
 
 - [Project site](https://labs.coracha.dev/q4agents/)

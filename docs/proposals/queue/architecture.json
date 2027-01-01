@@ -1,0 +1,515 @@
+{
+  "$schema": "https://calm.finos.org/release/1.3/meta/calm.json",
+  "title": "One Rust core for global and local queue decisions",
+  "description": "Proposed responsibilities and observable behavior for two submitters sharing one execution slot. Cases use independent synthetic fixtures.",
+  "metadata": {"status": "proposal", "case-format": "given-when-then-v1"},
+  "nodes": [
+    {"unique-id": "alice", "node-type": "actor", "name": "Alice (A)", "description": "Submits global job J1 for revision r1."},
+    {"unique-id": "bob", "node-type": "actor", "name": "Bob (B)", "description": "Submits local job J2 to node N1."},
+    {
+      "unique-id": "manager",
+      "node-type": "system",
+      "name": "Global manager",
+      "description": "Owns global jobs, durable assignments and attempts. Uses the shared Rust core to decide eligibility and placement."
+    },
+    {
+      "unique-id": "node",
+      "node-type": "system",
+      "name": "Local scheduler on N1",
+      "description": "Owns local jobs, reservations, attempt evidence and its event outbox. Uses the same Rust core for final admission."
+    },
+    {
+      "unique-id": "guard",
+      "node-type": "service",
+      "name": "Host admission guard",
+      "description": "Checks physical capacity and competing work before admitting jobs or maintenance."
+    },
+    {
+      "unique-id": "runner",
+      "node-type": "service",
+      "name": "Runner",
+      "description": "Rechecks the current claim and permission before one authorized execution."
+    },
+    {
+      "unique-id": "cleanup",
+      "node-type": "service",
+      "name": "Cleanup plugin",
+      "description": "Reclaims eligible scratch under a separate maintenance grant after checking engine health. Reports measured recovery."
+    },
+    {
+      "unique-id": "subscriber",
+      "node-type": "service",
+      "name": "Optional subscriber",
+      "description": "Handles committed events within a configured scope. May be absent."
+    }
+  ],
+  "relationships": [
+    {
+      "unique-id": "global",
+      "relationship-type": {"interacts": {"actor": "alice", "nodes": ["manager"]}},
+      "description": "Submit J1 under a stable key."
+    },
+    {
+      "unique-id": "local",
+      "relationship-type": {"interacts": {"actor": "bob", "nodes": ["node"]}},
+      "description": "Submit J2 within local authority."
+    },
+    {
+      "unique-id": "assign",
+      "relationship-type": {"connects": {"source": {"node": "manager"}, "destination": {"node": "node"}}},
+      "description": "Offer a fenced attempt or reconcile a result over the selected transport."
+    },
+    {
+      "unique-id": "reserve",
+      "relationship-type": {"connects": {"source": {"node": "node"}, "destination": {"node": "guard"}}},
+      "description": "Acquire or release a host grant for execution or maintenance. Defer requests that cannot fit."
+    },
+    {
+      "unique-id": "run",
+      "relationship-type": {"connects": {"source": {"node": "node"}, "destination": {"node": "runner"}}},
+      "description": "Present a reservation, revision, recipe, target and execution grant. Receive attempt evidence."
+    },
+    {
+      "unique-id": "reclaim",
+      "relationship-type": {"connects": {"source": {"node": "node"}, "destination": {"node": "cleanup"}}},
+      "description": "Request an inventory check and conditionally release owned scratch."
+    },
+    {
+      "unique-id": "notify",
+      "relationship-type": {"connects": {"source": {"node": "node"}, "destination": {"node": "subscriber"}}},
+      "description": "Forward a committed event to a configured subscriber if enabled."
+    }
+  ],
+  "flows": [
+    {
+      "unique-id": "admit",
+      "name": "One slot for two jobs",
+      "description": "An illustrative fixture gives equal priority to both jobs and chooses the older one first.",
+      "transitions": [
+        {
+          "relationship-unique-id": "global",
+          "sequence-number": 1,
+          "description": "Alice submits J1 at r1. The manager commits an assignment before dispatch."
+        },
+        {
+          "relationship-unique-id": "assign",
+          "sequence-number": 2,
+          "description": "Offer J1 to N1 with its attempt and claim generation."
+        },
+        {"relationship-unique-id": "local", "sequence-number": 3, "description": "Bob submits J2 while J1 waits."},
+        {
+          "relationship-unique-id": "reserve",
+          "sequence-number": 4,
+          "description": "Recheck the host and reserve the single slot for J1. Leave J2 queued."
+        },
+        {
+          "relationship-unique-id": "run",
+          "sequence-number": 5,
+          "description": "Verify permission, revision and claim at start. Deduplicate deliveries of the same attempt."
+        },
+        {
+          "relationship-unique-id": "run",
+          "sequence-number": 6,
+          "description": "Record confirmed exit and the corresponding event together.",
+          "direction": "destination-to-source"
+        },
+        {
+          "relationship-unique-id": "reserve",
+          "sequence-number": 7,
+          "description": "Release the execution grant exactly once after confirmed exit. Seek a separate maintenance grant."
+        },
+        {
+          "relationship-unique-id": "reclaim",
+          "sequence-number": 8,
+          "description": "With maintenance admitted, check engine health and inspect each item before reclaiming authorized scratch."
+        },
+        {
+          "relationship-unique-id": "reserve",
+          "sequence-number": 9,
+          "description": "Release the maintenance grant. Measure free space before admitting J2."
+        },
+        {
+          "relationship-unique-id": "assign",
+          "sequence-number": 10,
+          "description": "Reconcile the result with the original global attempt.",
+          "direction": "destination-to-source"
+        },
+        {
+          "relationship-unique-id": "notify",
+          "sequence-number": 11,
+          "description": "Offer the event after commit if delivery is enabled."
+        }
+      ]
+    },
+    {
+      "unique-id": "recover",
+      "name": "Lost result",
+      "description": "The manager has an uncertain attempt. N1 can prove local exit and has separate permission for J2.",
+      "transitions": [
+        {
+          "relationship-unique-id": "assign",
+          "sequence-number": 1,
+          "description": "The assignment reaches N1 before the connection fails."
+        },
+        {"relationship-unique-id": "reserve", "sequence-number": 2, "description": "Reserve local capacity for J1."},
+        {"relationship-unique-id": "run", "sequence-number": 3, "description": "Start the current authorized attempt."},
+        {
+          "relationship-unique-id": "run",
+          "sequence-number": 4,
+          "description": "Persist its terminal result locally and release confirmed capacity once.",
+          "direction": "destination-to-source"
+        },
+        {
+          "relationship-unique-id": "local",
+          "sequence-number": 5,
+          "description": "Bob submits J2 with a valid local grant and independent effects."
+        },
+        {"relationship-unique-id": "reserve", "sequence-number": 6, "description": "Obtain a fresh host reservation for J2."},
+        {
+          "relationship-unique-id": "run",
+          "sequence-number": 7,
+          "description": "Validate and start J2 while the manager still holds the global claim for J1."
+        },
+        {
+          "relationship-unique-id": "assign",
+          "sequence-number": 8,
+          "description": "On reconnection match the J1 result to the original attempt and generation before allowing any retry.",
+          "direction": "destination-to-source"
+        }
+      ]
+    }
+  ],
+  "controls": {
+    "JOB-01": {
+      "description": "Apply a submission key once",
+      "requirements": [
+        {
+          "requirement-url": "queue.requirement.json",
+          "config": {
+            "control-id": "JOB-01",
+            "name": "Apply a submission key once",
+            "description": "Bind the key to a caller and immutable request. Replays return the original job. Conflicting reuse leaves the stored request intact.",
+            "owners": ["manager"],
+            "cases": {
+              "repeat": {
+                "given": {
+                  "key": "K1", "existingJob": "J1", "storedRevision": "r1", "sameCaller": true, "otherInputsEqual": true,
+                  "submittedRevision": "r1"
+                },
+                "when": "resubmit",
+                "then": {"result": "J1", "newJobs": 0}
+              },
+              "conflict": {
+                "given": {
+                  "key": "K1", "existingJob": "J1", "storedRevision": "r1", "sameCaller": true, "otherInputsEqual": true,
+                  "submittedRevision": "r2"
+                },
+                "when": "resubmit",
+                "then": {"result": "conflict", "newJobs": 0, "storedRevision": "r1"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ADM-01": {
+      "description": "Reserve against current capacity",
+      "requirements": [
+        {
+          "requirement-url": "queue.requirement.json",
+          "config": {
+            "control-id": "ADM-01",
+            "name": "Reserve against current capacity",
+            "description": "Check global and local requests together under the same host guard. Reserve every requested resource together or leave the request waiting.",
+            "owners": ["node"],
+            "cases": {
+              "available": {
+                "given": {
+                  "order": "equal-priority-oldest-first", "oldest": "J1", "eligible": ["J1", "J2"], "freeSlots": 1,
+                  "otherResourcesFit": true, "eachNeedsSlots": 1, "observedDiskGiB": 8, "eachNeedsGiB": 6, "currentDiskGiB": 8
+                },
+                "when": "reserve",
+                "then": {"admitted": ["J1"], "waiting": ["J2"], "slotsReserved": 1, "diskReservedGiB": 6}
+              },
+              "stale": {
+                "given": {
+                  "order": "equal-priority-oldest-first", "oldest": "J1", "eligible": ["J1", "J2"], "freeSlots": 1,
+                  "otherResourcesFit": true, "eachNeedsSlots": 1, "observedDiskGiB": 8, "eachNeedsGiB": 6, "currentDiskGiB": 5
+                },
+                "when": "reserve",
+                "then": {"admitted": [], "waiting": ["J1", "J2"], "slotsReserved": 0, "diskReservedGiB": 0, "otherGrants": 0}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RUN-01": {
+      "description": "Validate the claim immediately before execution",
+      "requirements": [
+        {
+          "requirement-url": "queue.requirement.json",
+          "config": {
+            "control-id": "RUN-01",
+            "name": "Validate the claim immediately before execution",
+            "description": "Check the reservation, permission, revision, recipe, target and generation. Deduplicate the attempt. Confirmed rejection frees its grant once. An uncertain launch keeps it reserved.",
+            "owners": ["runner"],
+            "cases": {
+              "current": {
+                "given": {
+                  "job": "J1", "attempt": "T1", "deliveries": 1, "authorizedRevision": "r1", "revision": "r1",
+                  "targetAndRecipeMatch": true, "permissionCurrent": true, "claimGeneration": 1, "currentGeneration": 1,
+                  "reservationActive": true
+                },
+                "when": "start",
+                "then": {"starts": 1, "hostGrantReleases": 0}
+              },
+              "duplicate": {
+                "given": {
+                  "job": "J1", "attempt": "T1", "deliveries": 2, "authorizedRevision": "r1", "revision": "r1",
+                  "targetAndRecipeMatch": true, "permissionCurrent": true, "claimGeneration": 1, "currentGeneration": 1,
+                  "reservationActive": true
+                },
+                "when": "start",
+                "then": {"starts": 1, "hostGrantReleases": 0}
+              },
+              "unknown": {
+                "given": {
+                  "job": "J1", "attempt": "T1", "deliveries": 1, "authorizedRevision": "r1", "revision": "r1",
+                  "targetAndRecipeMatch": true, "permissionCurrent": true, "claimGeneration": 1, "currentGeneration": 1,
+                  "reservationActive": true, "launchIssued": true, "launchReceiptLost": true
+                },
+                "when": "reconcile-launch",
+                "then": {"state": "uncertain", "additionalStarts": 0, "hostGrantReleases": 0, "hostGrantHeld": true}
+              },
+              "expired": {
+                "given": {
+                  "job": "J1", "attempt": "T1", "deliveries": 1, "authorizedRevision": "r1", "revision": "r1",
+                  "targetAndRecipeMatch": true, "permissionCurrent": false, "claimGeneration": 1, "currentGeneration": 1,
+                  "reservationActive": true
+                },
+                "when": "start",
+                "then": {"starts": 0, "noLaunchConfirmed": true, "hostGrantReleases": 1}
+              },
+              "changed": {
+                "given": {
+                  "job": "J1", "attempt": "T1", "deliveries": 1, "authorizedRevision": "r1", "revision": "r2",
+                  "targetAndRecipeMatch": true, "permissionCurrent": true, "claimGeneration": 1, "currentGeneration": 1,
+                  "reservationActive": true
+                },
+                "when": "start",
+                "then": {"starts": 0, "noLaunchConfirmed": true, "hostGrantReleases": 1}
+              },
+              "superseded": {
+                "given": {
+                  "job": "J1", "attempt": "T1", "deliveries": 1, "authorizedRevision": "r1", "revision": "r1",
+                  "targetAndRecipeMatch": true, "permissionCurrent": true, "claimGeneration": 1, "currentGeneration": 2,
+                  "reservationActive": true
+                },
+                "when": "start",
+                "then": {"starts": 0, "noLaunchConfirmed": true, "hostGrantReleases": 1}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "REC-01": {
+      "description": "Reconcile uncertain work before reassigning it",
+      "requirements": [
+        {
+          "requirement-url": "queue.requirement.json",
+          "config": {
+            "control-id": "REC-01",
+            "name": "Reconcile uncertain work before reassigning it",
+            "description": "Hold the global claim until the original attempt is resolved. An independent local job remains subject to local permission and capacity. The node records local progress for later reconciliation.",
+            "owners": ["manager"],
+            "cases": {
+              "confirmed": {
+                "given": {"job": "J1", "attempt": "T1", "generation": 1, "replyTimeoutElapsed": true, "matchingSuccessReports": 2},
+                "when": "reconcile",
+                "then": {"state": "succeeded", "recordedResults": 1, "newAttempts": 0}
+              },
+              "lost": {
+                "given": {"job": "J1", "attempt": "T1", "generation": 1, "replyTimeoutElapsed": true, "matchingSuccessReports": 0},
+                "when": "reconcile",
+                "then": {"state": "uncertain", "claimHeld": true, "newAttempts": 0}
+              },
+              "offline": {
+                "given": {
+                  "job": "J1", "attempt": "T1", "generation": 1, "replyTimeoutElapsed": true, "managerReachable": false,
+                  "exitConfirmedLocally": true, "independentJob": "J2", "localGrantValid": true, "hostAllows": true
+                },
+                "when": "submit-local",
+                "then": {"globalClaimHeld": true, "newGlobalAttempts": 0, "localStarts": ["J2"]}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "EVT-01": {
+      "description": "Commit events with the state transition",
+      "requirements": [
+        {
+          "requirement-url": "queue.requirement.json",
+          "config": {
+            "control-id": "EVT-01",
+            "name": "Commit events with the state transition",
+            "description": "Store the transition and outbox record together. Use a stable event identity and subscriber key across transports. Reconcile uncertain effects before retrying.",
+            "owners": ["node"],
+            "cases": {
+              "commit": {
+                "given": {"exitConfirmed": true, "commitSucceeds": true},
+                "when": "record-exit",
+                "then": {"transitions": 1, "outboxEntries": 1}
+              },
+              "rollback": {
+                "given": {"exitConfirmed": true, "commitSucceeds": false},
+                "when": "record-exit",
+                "then": {"transitions": 0, "outboxEntries": 0, "publications": 0}
+              },
+              "replay": {
+                "given": {
+                  "source": "N1", "event": "E1", "subscriber": "S1", "deliveries": 2, "transports": ["https", "broker"],
+                  "firstEffectConfirmed": true
+                },
+                "when": "deliver",
+                "then": {"totalEffects": 1, "newAttempts": 0}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CLN-01": {
+      "description": "Protect live resources and retained evidence",
+      "requirements": [
+        {
+          "requirement-url": "queue.requirement.json",
+          "config": {
+            "control-id": "CLN-01",
+            "name": "Protect live resources and retained evidence",
+            "description": "Check maintenance admission, cleanup authority and engine health. Inspect each item before removing unreferenced disposable scratch owned by a confirmed terminal attempt.",
+            "owners": ["cleanup"],
+            "cases": {
+              "eligible": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": true, "maintenanceAdmitted": true, "cleanupAuthorized": true,
+                  "exitConfirmed": true, "ownedByAttempt": true, "reusable": false, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 1}
+              },
+              "unhealthy": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": false, "maintenanceAdmitted": true, "cleanupAuthorized": true,
+                  "exitConfirmed": true, "ownedByAttempt": true, "reusable": false, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              },
+              "deferred": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": true, "maintenanceAdmitted": false, "cleanupAuthorized": true,
+                  "exitConfirmed": true, "ownedByAttempt": true, "reusable": false, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              },
+              "running": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": true, "maintenanceAdmitted": true, "cleanupAuthorized": true,
+                  "exitConfirmed": false, "ownedByAttempt": true, "reusable": false, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              },
+              "shared": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": true, "maintenanceAdmitted": true, "cleanupAuthorized": true,
+                  "exitConfirmed": true, "ownedByAttempt": true, "reusable": false, "references": 1
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              },
+              "evidence": {
+                "given": {
+                  "kind": "evidence", "engineHealthy": true, "maintenanceAdmitted": true, "cleanupAuthorized": true,
+                  "exitConfirmed": true, "ownedByAttempt": true, "reusable": false, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              },
+              "foreign": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": true, "maintenanceAdmitted": true, "cleanupAuthorized": true,
+                  "exitConfirmed": true, "ownedByAttempt": false, "reusable": false, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              },
+              "reusable": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": true, "maintenanceAdmitted": true, "cleanupAuthorized": true,
+                  "exitConfirmed": true, "ownedByAttempt": true, "reusable": true, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              },
+              "denied": {
+                "given": {
+                  "kind": "scratch", "engineHealthy": true, "maintenanceAdmitted": true, "cleanupAuthorized": false,
+                  "exitConfirmed": true, "ownedByAttempt": true, "reusable": false, "references": 0
+                },
+                "when": "reclaim",
+                "then": {"removed": 0}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "PORT-01": {
+      "description": "Keep scheduling independent of the provider",
+      "requirements": [
+        {
+          "requirement-url": "queue.requirement.json",
+          "config": {
+            "control-id": "PORT-01",
+            "name": "Keep scheduling independent of the provider",
+            "description": "Use the same Rust decision function across native and WebAssembly hosts. Compare the selected node and recorded intent even if delivery is delayed.",
+            "owners": ["manager"],
+            "cases": {
+              "native": {
+                "given": {
+                  "fixture": "same-authorized-J1", "eligibleNodes": ["N1"], "policyRevision": "p1", "clockTick": 10, "rotation": 0,
+                  "capacityVersion": 3, "committedJobs": 1, "runtime": "native", "transport": "in-process"
+                },
+                "when": "place",
+                "then": {"selected": "N1", "committedJobs": 1, "assignmentIntents": 1}
+              },
+              "wasm": {
+                "given": {
+                  "fixture": "same-authorized-J1", "eligibleNodes": ["N1"], "policyRevision": "p1", "clockTick": 10, "rotation": 0,
+                  "capacityVersion": 3, "committedJobs": 1, "runtime": "wasm", "transport": "https"
+                },
+                "when": "place",
+                "then": {"selected": "N1", "committedJobs": 1, "assignmentIntents": 1}
+              },
+              "unavailable": {
+                "given": {
+                  "fixture": "same-authorized-J1", "eligibleNodes": ["N1"], "policyRevision": "p1", "clockTick": 10, "rotation": 0,
+                  "capacityVersion": 3, "committedJobs": 1, "runtime": "native", "transport": "broker-offline",
+                  "notifications": false
+                },
+                "when": "place",
+                "then": {"selected": "N1", "committedJobs": 1, "assignmentIntents": 1, "deliveryPending": true, "confirmedStarts": 0}
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
